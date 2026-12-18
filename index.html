@@ -79,6 +79,18 @@ button:hover { filter: brightness(1.15); }
 .steps { line-height: 2.1; padding-left: 20px; }
 .steps code { background: var(--bg); border: 1px solid var(--line); padding: 2px 8px; border-radius: 6px; }
 footer { text-align: center; color: var(--muted); font-size: .82rem; padding: 26px 0 34px; border-top: 1px solid var(--line); }
+.addr-label { font-size: .72rem; font-weight: 400; color: var(--cyan); margin-left: 8px; }
+.candidate-box { display: flex; flex-direction: column; gap: 10px; }
+.candidate { display: flex; align-items: center; gap: 12px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; transition: border-color .2s, background .2s; }
+.candidate:hover { border-color: var(--cyan); }
+.candidate.active { border-color: var(--green); background: rgba(63,185,80,.08); }
+.cdot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+.cdot.on { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.cdot.off { background: var(--red); opacity: .6; }
+.cname { font-size: .88rem; font-weight: 600; flex: none; min-width: 92px; }
+.candidate code { flex: 1; font-size: .85rem; color: var(--muted); overflow-x: auto; white-space: nowrap; }
+.cstate { font-size: .8rem; color: var(--muted); flex: none; }
+.candidate.active .cstate { color: var(--green); }
 </style>
 </head>
 <body>
@@ -106,12 +118,12 @@ footer { text-align: center; color: var(--muted); font-size: .82rem; padding: 26
 
   <section class="grid">
     <div class="card">
-      <h3>🧭 服务器地址</h3>
+      <h3>🧭 服务器地址 <span id="addr-label" class="addr-label"></span></h3>
       <div class="addr-row">
-        <code id="server-addr">8.134.162.189:8437</code>
+        <code id="server-addr">自动获取中…</code>
         <button id="copy-btn" type="button">复制</button>
       </div>
-      <p class="hint">Java 版 26.3 · 直连即可加入</p>
+      <p class="hint">地址自动探测 · Java 版 26.3 · 直连即可加入</p>
     </div>
     <div class="card">
       <h3>⚡ 实时延迟</h3>
@@ -131,10 +143,15 @@ footer { text-align: center; color: var(--muted); font-size: .82rem; padding: 26
   </section>
 
   <section class="card">
+    <h3>🔌 可用线路（自动探测，点击复制）</h3>
+    <div id="candidate-list" class="candidate-box"><p class="hint">正在探测候选线路…</p></div>
+  </section>
+
+  <section class="card">
     <h3>📖 如何加入</h3>
     <ol class="steps">
       <li>启动 Minecraft <b>Java 版 26.3</b>（版本不符无法进入）</li>
-      <li>多人游戏 → 添加服务器 → 地址填 <code id="addr-inline">8.134.162.189:8437</code></li>
+      <li>多人游戏 → 添加服务器 → 地址填 <code id="addr-inline">（服务器在线后自动显示）</code></li>
       <li>游戏 ID 需要提前加白名单，联系服主 <b>myzlm</b></li>
       <li>保存并加入，玩得开心！</li>
     </ol>
@@ -150,16 +167,59 @@ footer { text-align: center; color: var(--muted); font-size: .82rem; padding: 26
 const $ = (id) => document.getElementById(id);
 const pill = $('status-pill'), statusText = $('status-text');
 
-// playit 公网地址（兜底显示，后端可通过环境变量 MC_PUBLIC_ADDRESS 覆盖）
-const FALLBACK_ADDRESS = '8.134.162.189:8437';
-// API 自适应：本地走相对路径；GitHub Pages 上相对路径不通时自动切到 serveo 隧道后端
+// 地址不再写死：完全由后端自动探测返回。后端未返回时显示占位提示。
+const FALLBACK_ADDRESS = '';
+// API 自适应：本地走相对路径；GitHub Pages 上相对路径不通时自动切到自有域名后端
 const API_CANDIDATES = ['/api/mc/status', 'https://zlm.newsunenglish.com:8443/api/mc/status'];
 let apiIndex = 0;
+let currentAddress = '';
 
-function showAddress(addr) {
-  const a = addr || FALLBACK_ADDRESS;
+function showAddress(addr, label) {
+  currentAddress = addr || currentAddress;
+  const a = currentAddress || FALLBACK_ADDRESS || '自动获取中…';
   $('server-addr').textContent = a;
-  $('addr-inline').textContent = a;
+  $('addr-inline').textContent = currentAddress || '（服务器在线后自动显示）';
+  $('addr-label').textContent = label ? '当前线路：' + label : '';
+}
+
+// 渲染后端探测到的候选线路（新后端）
+function renderCandidates(list, activeAddress) {
+  const box = $('candidate-list');
+  if (!Array.isArray(list) || !list.length) { if (box) box.innerHTML = ''; return; }
+  box.innerHTML = '';
+  for (const c of list) {
+    const row = document.createElement('div');
+    row.className = 'candidate' + (c.online && c.address === activeAddress ? ' active' : '');
+    const dot = document.createElement('span');
+    dot.className = 'cdot ' + (c.online ? 'on' : 'off');
+    const name = document.createElement('span');
+    name.className = 'cname';
+    name.textContent = c.label;
+    const addr = document.createElement('code');
+    addr.textContent = c.address;
+    const state = document.createElement('span');
+    state.className = 'cstate';
+    state.textContent = c.online ? c.latency + ' ms' : '离线';
+    row.append(dot, name, addr, state);
+    if (c.online) {
+      row.title = '点击复制此线路地址';
+      row.style.cursor = 'pointer';
+      row.addEventListener('click', () => copyText(c.address, row));
+    }
+    box.appendChild(row);
+  }
+}
+
+function copyText(text, btn) {
+  const done = () => { if (btn) { const o = btn.textContent; btn.textContent = '已复制 ✓'; setTimeout(() => btn.textContent = o, 1500); } };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+  else fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  const ta = document.createElement('textarea');
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch (_) {}
+  ta.remove();
 }
 
 function renderOnline(d) {
@@ -172,7 +232,8 @@ function renderOnline(d) {
   $('version').textContent = d.version;
   $('latency').textContent = d.latency + ' ms';
   $('foot-status').textContent = '当前状态：在线';
-  showAddress(d.address);
+  showAddress(d.address, d.addressLabel);
+  renderCandidates(d.candidates, d.address);
   const list = $('player-list');
   list.innerHTML = '';
   if (d.players.sample && d.players.sample.length) {
@@ -202,7 +263,8 @@ function renderOffline(d) {
   $('players-online').textContent = '0';
   $('latency').textContent = '–';
   $('foot-status').textContent = '当前状态：离线';
-  showAddress(null);
+  showAddress(d.address || null, null);
+  renderCandidates(d.candidates, d.address);
   const list = $('player-list');
   list.innerHTML = '';
   const p = document.createElement('p');
@@ -226,21 +288,7 @@ async function refresh() {
   renderOffline({ error: 'backend unreachable' });
 }
 
-$('copy-btn').addEventListener('click', async () => {
-  const addr = $('server-addr').textContent;
-  try {
-    await navigator.clipboard.writeText(addr);
-  } catch (_) {
-    const ta = document.createElement('textarea');
-    ta.value = addr;
-    document.body.appendChild(ta);
-    ta.select();
-    document.execCommand('copy');
-    ta.remove();
-  }
-  $('copy-btn').textContent = '已复制 ✓';
-  setTimeout(() => { $('copy-btn').textContent = '复制'; }, 1500);
-});
+$('copy-btn').addEventListener('click', () => copyText($('server-addr').textContent, $('copy-btn')));
 
 refresh();
 setInterval(refresh, 15000);
