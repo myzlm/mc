@@ -26,7 +26,7 @@ const CONFIG = {
 // 内置默认候选（addresses.json / 环境变量 未配置时兜底）
 const DEFAULT_CANDIDATES = [
   { label: '局域网', address: '192.168.10.167:25565' },
-  { label: 'ChmlFrp（国内）', address: '8.134.162.189:8437' },
+  { label: '公网', address: '23.147.68.176:62560' },
   { label: 'playit（备用）', address: 'stamina-stoves.tun.ply.gg:4671' },
 ];
 
@@ -39,7 +39,7 @@ function parseAddr(str) {
 }
 
 // 候选地址来源优先级：环境变量 MC_ADDRESSES > addresses.json > 内置默认
-//   环境变量格式："标签=host:port,标签2=host:port"  例：局域网=192.168.1.5:25565,ChmlFrp=8.134.162.189:8437
+//   环境变量格式："标签=host:port,标签2=host:port"  例：局域网=192.168.1.5:25565,公网=23.147.68.176:62560
 function loadCandidates() {
   if (process.env.MC_ADDRESSES) {
     const list = process.env.MC_ADDRESSES.split(',').map((part) => {
