@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MC 服务器状态 · 墨韵</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230d1117'/%3E%3Cpath d='M32 8 54 20v24L32 56 10 44V20z' fill='%233fb950'/%3E%3Cpath d='M32 8v24l22-12L32 8zm0 24v24L10 44l22-12z' fill='%232ea043'/%3E%3C/svg%3E">
 <style>
 :root {
   --bg: #0d1117; --panel: #161b27; --panel-2: #1c2333; --line: #2a3348;
@@ -128,7 +129,7 @@ footer { text-align: center; color: var(--muted); font-size: .82rem; padding: 26
     <div class="card">
       <h3>⚡ 实时延迟</h3>
       <div class="stat-num" id="latency">–</div>
-      <p class="hint" id="latency-hint">由服务器后端发起状态查询测得</p>
+      <p class="hint" id="latency-hint">由公共状态查询服务探测隧道</p>
     </div>
     <div class="card">
       <h3>🎮 服务端版本</h3>
@@ -167,12 +168,32 @@ footer { text-align: center; color: var(--muted); font-size: .82rem; padding: 26
 const $ = (id) => document.getElementById(id);
 const pill = $('status-pill'), statusText = $('status-text');
 
-// 地址不再写死：完全由后端自动探测返回。后端未返回时显示占位提示。
-const FALLBACK_ADDRESS = '';
-// API 自适应：本地走相对路径；GitHub Pages 上相对路径不通时自动切到自有域名后端
-const API_CANDIDATES = ['/api/mc/status', 'https://zlm.newsunenglish.com:8443/api/mc/status'];
+// 静态页面：直接监视唯一隧道，不依赖自建后端（GitHub Pages 无 /api/mc/status）
+const TUNNEL = 'xg-2.frp.one:62560';
+const FALLBACK_ADDRESS = TUNNEL;
+const TUNNEL_LINE = { label: '隧道', address: TUNNEL };
+const API_CANDIDATES = ['https://api.mcsrvstat.us/3/' + TUNNEL];
 let apiIndex = 0;
-let currentAddress = '';
+let currentAddress = TUNNEL;
+
+// 把公共 SLP 状态接口（mcsrvstat v3）转换成页面统一数据结构
+function normalizeStatus(raw) {
+  const online = !!(raw && raw.online);
+  const motdParts = raw && raw.motd ? (raw.motd.clean || raw.motd.raw || []) : [];
+  return {
+    online,
+    address: TUNNEL,
+    addressLabel: '隧道',
+    latency: null, // 公共查询接口不提供单次 RTT
+    version: (raw && raw.version) || '–',
+    protocol: raw && raw.protocol ? raw.protocol.version : null,
+    motd: Array.isArray(motdParts) ? motdParts.join('\n') : String(motdParts),
+    players: (raw && raw.players) || { online: 0, max: 0 },
+    favicon: null,
+    candidates: [{ ...TUNNEL_LINE, online, latency: null }],
+    queriedAt: new Date().toISOString(),
+  };
+}
 
 function showAddress(addr, label) {
   currentAddress = addr || currentAddress;
@@ -199,7 +220,7 @@ function renderCandidates(list, activeAddress) {
     addr.textContent = c.address;
     const state = document.createElement('span');
     state.className = 'cstate';
-    state.textContent = c.online ? c.latency + ' ms' : '离线';
+    state.textContent = c.online ? (c.latency != null ? c.latency + ' ms' : '在线') : '离线';
     row.append(dot, name, addr, state);
     if (c.online) {
       row.title = '点击复制此线路地址';
@@ -230,7 +251,7 @@ function renderOnline(d) {
   $('players-online').textContent = d.players.online;
   $('players-max').textContent = d.players.max;
   $('version').textContent = d.version;
-  $('latency').textContent = d.latency + ' ms';
+  $('latency').textContent = d.latency != null ? d.latency + ' ms' : '–';
   $('foot-status').textContent = '当前状态：在线';
   showAddress(d.address, d.addressLabel);
   renderCandidates(d.candidates, d.address);
@@ -281,11 +302,16 @@ async function refresh() {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const d = await res.json();
       apiIndex = idx; // 记住可用的 API 入口
-      if (d.online) renderOnline(d); else renderOffline(d);
+      const data = Array.isArray(d.candidates) ? d : normalizeStatus(d);
+      if (data.online) renderOnline(data); else renderOffline(data);
       return;
     } catch (e) { /* 尝试下一个 API 入口 */ }
   }
-  renderOffline({ error: 'backend unreachable' });
+  renderOffline({
+    address: TUNNEL,
+    candidates: [{ ...TUNNEL_LINE, online: false }],
+    error: 'status API unreachable',
+  });
 }
 
 $('copy-btn').addEventListener('click', () => copyText($('server-addr').textContent, $('copy-btn')));
