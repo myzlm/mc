@@ -1,8 +1,9 @@
 {
-  "_说明": "MC 服务器候选地址。后端自动逐个探测，按此顺序挑第一条在线的显示给访客。换隧道只改这里即可（也可在启动网站.bat 用 MC_ADDRESSES 环境变量覆盖）。",
+  "_说明": "网站只监视这一条隧道：xg-2.frp.one:62560。后端对该地址做 Server List Ping，在线即显示，离线显示离线，不再自动切换其他线路。",
   "candidates": [
-    { "label": "局域网", "address": "192.168.10.167:25565" },
-    { "label": "公网", "address": "23.147.68.176:62560" },
-    { "label": "playit（备用）", "address": "stamina-stoves.tun.ply.gg:4671" }
+    {
+      "label": "隧道",
+      "address": "xg-2.frp.one:62560"
+    }
   ]
 }
